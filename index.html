@@ -229,7 +229,7 @@ function unlock(src){S.lock="UNLOCKED";S.tries=0;if(S.st!=="ALARM")S.st="UNLOCKE
 function relock(src){S.lock="LOCKED";if(S.st==="UNLOCKED")S.st="LOCKED";render();log("RELOCK",src);}
 function warn(why,src){if(S.st==="ALARM")return;setState("WARNING");log("WARNING:"+why,src,"w");note("Warning",why+".","w");beep()}
 function alarm(why,src){if(S.st==="ALARM")return;setState("ALARM");log("ALARM:"+why,src,"a");note("ALARM",why+". Buzzer is on.","a");S.mA=360}
-function silence(src){if(S.st==="ALARM"||S.st==="WARNING"){S.loit=0;$("loiter").checked=false;setState(S.lock==="UNLOCKED"?"UNLOCKED":"LOCKED");log("SILENCED",src);note("Alarm silenced","Sent from "+src+".")}}
+function silence(src){if(S.st==="ALARM"||S.st==="WARNING"){S.loit=0;$("loiter").checked=false;setState(S.lock==="UNLOCKED"?"UNLOCKED":"LOCKED");log("SILENCED",src);if(window.GuardLockOnSilence)window.GuardLockOnSilence();note("Alarm silenced","Sent from "+src+".")}}
 // keypad
 var K=$("keys");["1","2","3","4","5","6","7","8","9","C","0","OK"].forEach(function(k){var b=document.createElement("button");b.textContent=k;b.onclick=function(){key(k)};K.appendChild(b)});
 function key(k){var m=$("pinMsg");if(Date.now()<S.lockUntil){m.textContent="Keypad locked for "+Math.ceil((S.lockUntil-Date.now())/1000)+" s.";return}
@@ -255,12 +255,13 @@ function draw(){var c=$("cv"),x=c.getContext("2d"),w=c.width,h=c.height,cs=getCo
  S.hist.forEach(function(v,i){var px=i/59*w,py=h-6-(v/500)*(h-12);i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke()}
 // theme
 $("theme").onclick=function(){var r=document.documentElement,d=r.dataset.theme==="dark"||(!r.dataset.theme&&matchMedia("(prefers-color-scheme:dark)").matches);r.dataset.theme=d?"light":"dark";draw()};
+window.GuardLock={alarm:alarm,silence:silence};
 log("BOOT","esp32");render();draw();
 })();
 </script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
-import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
+import { getDatabase, ref, onValue, set } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyCNITwT555Inv41FeRyHoNrcIFIHMFtqHo",
@@ -274,12 +275,19 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 const db = getDatabase(app);
+const alertRef = ref(db, "lock/alert");
+let last = false;
 
-onValue(ref(db, "lock/alert"), (snap) => {
-  if (snap.val() === true) {
-    alert("Unknown person at the door!");
-  }
-});
+onValue(alertRef, (snap) => {
+  const v = snap.val() === true;
+  console.log("lock/alert =", snap.val());
+  if (v && !last) window.GuardLock.alarm("Intruder detected by ESP32 (PIR)", "esp32");
+  if (!v && last) window.GuardLock.silence("ESP32 button");
+  last = v;
+}, (err) => console.log("Firebase error:", err.message));
+
+// when the owner presses Silence in the app, reset the alert in Firebase
+window.GuardLockOnSilence = () => { if (last) set(alertRef, false); };
 </script>
 </body>
 </html>
