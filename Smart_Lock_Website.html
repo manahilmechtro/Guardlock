@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GuardLock – ESP32 Smart Lock with Intrusion Alerts</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🔐%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Figtree:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#EFEDE8;--surface:#FFFFFF;--ink:#14202B;--muted:#5B6773;--line:#D5D2CA;--brass:#A87420;--navy:#14202B;--ok:#1E8A5A;--warn:#C98512;--bad:#CC3329;--on-navy:#F3F1EC;
+ box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0F171E;--surface:#17222B;--ink:#ECEAE4;--muted:#9AA7B2;--line:#2B3945;--brass:#D9A441;--navy:#0A1015;--ok:#3CC58A;--warn:#E8A93A;--bad:#F0594D}}
+:root[data-theme="dark"]{--bg:#0F171E;--surface:#17222B;--ink:#ECEAE4;--muted:#9AA7B2;--line:#2B3945;--brass:#D9A441;--navy:#0A1015;--ok:#3CC58A;--warn:#E8A93A;--bad:#F0594D}
+*{box-sizing:border-box}
+html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 64px);scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.6 Figtree,system-ui,sans-serif}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:30}
+h1,h2,h3{font-family:"Bricolage Grotesque",Figtree,sans-serif;line-height:1.1;margin:0}
+h1{font-size:clamp(2.2rem,6vw,4rem);font-weight:800;letter-spacing:-.02em}
+h2{font-size:clamp(1.6rem,3.5vw,2.3rem);font-weight:800;margin-bottom:.6rem}
+h3{font-size:1.1rem;font-weight:600}
+p{margin:.4rem 0}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+header{position:sticky;top:env(safe-area-inset-top,0px);z-index:40;background:var(--bg);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;gap:16px;height:56px}
+.brand{font-family:"Bricolage Grotesque",sans-serif;font-weight:800;font-size:1.2rem;text-decoration:none;margin-right:auto}
+nav{display:flex;gap:4px;overflow-x:auto}
+nav a{padding:6px 10px;border-radius:8px;text-decoration:none;font-weight:500;font-size:.95rem;color:var(--muted);white-space:nowrap}
+nav a:hover{background:var(--surface);color:var(--ink)}
+section{padding:48px 0}
+.lead{color:var(--muted);max-width:60ch}
+.hero{padding:36px 0 12px}
+.hero p{max-width:56ch;font-size:1.1rem;color:var(--muted);margin-top:14px}
+.grid{display:grid;gap:16px}
+.demo{grid-template-columns:1.1fr 1fr 0.9fr;align-items:start}
+@media(max-width:960px){.demo{grid-template-columns:1fr 1fr}}
+@media(max-width:640px){.demo{grid-template-columns:1fr}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px}
+.card h3{margin-bottom:10px}
+.door-stage{background:var(--navy);color:var(--on-navy);border-radius:14px;padding:16px;position:relative;overflow:hidden}
+.door-stage svg{width:100%;height:auto;display:block}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:4px 12px;border-radius:99px;font-weight:700;font-size:.9rem;background:var(--ok);color:#06150e}
+[data-s="UNLOCKED"] .pill{background:var(--brass);color:#1d1403}
+[data-s="WARNING"] .pill{background:var(--warn);color:#241600}
+[data-s="ALARM"] .pill{background:var(--bad);color:#fff;animation:pulse .7s infinite alternate}
+@keyframes pulse{to{opacity:.55}}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.kv{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
+.kv div{background:rgba(255,255,255,.08);border-radius:10px;padding:8px;font-size:.78rem;color:#B9C3CC}
+.kv b{display:block;color:var(--on-navy);font-size:.95rem}
+.door{transform-origin:70px 0;transition:transform .5s}
+[data-door="OPEN"] .door{transform:scaleX(.3) skewY(-4deg)}
+.led{transition:fill .2s}
+[data-s="LOCKED"] .led{fill:#3CC58A}[data-s="UNLOCKED"] .led{fill:#D9A441}[data-s="WARNING"] .led{fill:#E8A93A}[data-s="ALARM"] .led{fill:#F0594D}
+.bolt{transition:transform .3s}
+[data-s="UNLOCKED"] .bolt{transform:translateX(-14px)}
+.pir{fill:#4B5B68;transition:fill .2s}.pir.on{fill:#F0594D}
+.wave{opacity:0}[data-s="ALARM"] .wave{opacity:1;animation:pulse .5s infinite alternate}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:10px 0}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:9px 10px;font-weight:500}
+button:hover{border-color:var(--brass)}
+button.pri{background:var(--navy);color:var(--on-navy);border-color:var(--navy)}
+button.dng{background:var(--bad);color:#fff;border-color:var(--bad)}
+.pin{font-family:"Bricolage Grotesque",sans-serif;font-size:1.5rem;letter-spacing:.4em;text-align:center;background:var(--bg);border-radius:10px;padding:6px;min-height:46px}
+.btns{display:grid;gap:8px;margin-top:8px}
+.sw{display:flex;gap:10px;align-items:center;margin-top:10px;font-weight:500}
+small,.hint{color:var(--muted);font-size:.85rem}
+.phone{background:var(--navy);border-radius:26px;padding:14px;color:var(--on-navy);border:6px solid #000;min-height:420px;display:flex;flex-direction:column}
+.phone h3{text-align:center;font-size:.95rem;margin-bottom:10px}
+.notes{flex:1;display:flex;flex-direction:column;gap:8px;overflow:auto;max-height:260px}
+.note{background:rgba(255,255,255,.1);border-radius:12px;padding:8px 10px;font-size:.85rem;border-left:4px solid var(--ok)}
+.note.w{border-color:var(--warn)}.note.a{border-color:var(--bad)}
+.note b{display:block}
+.phone .btns{grid-template-columns:1fr 1fr}
+.phone button{background:rgba(255,255,255,.12);color:var(--on-navy);border-color:transparent}
+.log{background:var(--navy);color:#cfe3d6;border-radius:12px;padding:12px;font:12px/1.5 ui-monospace,Consolas,monospace;height:170px;overflow:auto;margin-top:16px}
+.log div{white-space:pre-wrap;word-break:break-all}
+.log .w{color:#E8A93A}.log .a{color:#F0594D}
+canvas{width:100%;height:90px;display:block}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;counter-reset:s}
+@media(max-width:800px){.steps{grid-template-columns:1fr 1fr}}
+.step{border-top:4px solid var(--line);padding-top:10px}
+.step.k1{border-color:var(--ok)}.step.k2{border-color:var(--brass)}.step.k3{border-color:var(--warn)}.step.k4{border-color:var(--bad)}
+.step p{font-size:.92rem;color:var(--muted)}
+.two{grid-template-columns:1fr 1fr}
+@media(max-width:760px){.two{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse;font-size:.92rem}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{font-weight:700}
+.scroll{overflow-x:auto}
+.bar{display:flex;height:14px;border-radius:7px;overflow:hidden;margin:10px 0}
+.team{grid-template-columns:repeat(3,1fr)}
+@media(max-width:700px){.team{grid-template-columns:1fr}}
+.av{width:52px;height:52px;border-radius:50%;background:var(--brass);color:#fff;display:grid;place-items:center;font-weight:800;margin-bottom:8px;font-family:"Bricolage Grotesque",sans-serif}
+iframe{width:100%;height:520px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+footer{border-top:1px solid var(--line);padding:24px 0;color:var(--muted);font-size:.9rem}
+.theme{padding:6px 10px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<a class="brand" href="#top">GuardLock</a>
+<nav aria-label="Sections"><a href="#demo">Live demo</a><a href="#how">How it works</a><a href="#design">Design</a><a href="#artifact">Artifact</a><a href="#team">Team</a></nav>
+<button class="theme" id="theme" aria-label="Toggle dark mode">◐</button>
+</div></header>
+
+<main id="top">
+<div class="wrap hero">
+<h1>A door lock that watches the door, not just the key.</h1>
+<p>GuardLock is an ESP32 smart lock for Pakistani homes and shops. It opens for a PIN, an RFID card or the owner’s phone, and its PIR sensors warn you when someone lingers at the door. Try it below: it is a simulation of the real hardware.</p>
+</div>
+
+<div class="wrap" id="demo">
+<div class="grid demo" id="app" data-s="LOCKED" data-door="CLOSED">
+
+<div>
+<div class="door-stage">
+<div class="row"><b>Front door</b><span class="pill" id="pill">LOCKED</span></div>
+<svg viewBox="0 0 300 250" role="img" aria-label="Door with lock, PIR sensors and buzzer">
+<rect x="20" y="10" width="200" height="230" rx="4" fill="#26333E"/>
+<g class="door"><rect x="70" y="20" width="140" height="220" rx="3" fill="#8A6B3D"/><rect x="85" y="35" width="110" height="80" rx="3" fill="none" stroke="#6B5230" stroke-width="3"/><rect x="85" y="130" width="110" height="95" rx="3" fill="none" stroke="#6B5230" stroke-width="3"/>
+<rect x="160" y="120" width="40" height="10" rx="4" fill="#D8D4CB"/><rect x="120" y="115" width="26" height="26" rx="4" fill="#2C3A46"/><circle class="led" cx="133" cy="128" r="5" fill="#3CC58A"/></g>
+<g><rect x="30" y="100" width="40" height="30" rx="3" fill="#1b252d"/><rect class="bolt" x="48" y="111" width="30" height="8" rx="2" fill="#D9A441"/></g>
+<circle id="p1" class="pir" cx="45" cy="30" r="8"/><circle id="p2" class="pir" cx="45" cy="215" r="8"/>
+<text x="58" y="34" font-size="10" fill="#9AA7B2">PIR 1</text><text x="58" y="219" font-size="10" fill="#9AA7B2">PIR 2</text>
+<g transform="translate(250,40)"><rect x="-14" y="-10" width="28" height="20" rx="4" fill="#4B5B68"/><g class="wave" fill="none" stroke="#F0594D" stroke-width="3"><path d="M20-8q8 8 0 16"/><path d="M28-14q14 14 0 28"/></g></g>
+<text x="236" y="75" font-size="10" fill="#9AA7B2">Buzzer</text>
+<g id="person" style="display:none"><circle cx="262" cy="150" r="10" fill="#C9D3DB"/><rect x="250" y="162" width="24" height="46" rx="10" fill="#C9D3DB"/></g>
+</svg>
+<div class="kv"><div>Lock<b id="vLock">LOCKED</b></div><div>Door<b id="vDoor">CLOSED</b></div><div>Power<b id="vPow">MAINS</b></div><div>Battery<b id="vBat">100%</b></div></div>
+</div>
+<div class="card" style="margin-top:16px"><h3>Supply current (mA)</h3><canvas id="cv" width="600" height="90"></canvas><small>Simulated 5 V rail. Spikes when the solenoid or buzzer fires.</small></div>
+</div>
+
+<div class="card">
+<h3>At the door</h3>
+<div class="pin" id="pinBox" aria-live="polite">&nbsp;</div>
+<div class="keys" id="keys"></div>
+<small id="pinMsg">Owner PIN is 1234. Three wrong tries lock the keypad for 60 s.</small>
+<div class="btns">
+<button id="rfidOk">Tap owner card</button><button id="rfidBad">Tap unknown card</button>
+<button id="doorBtn">Open door</button>
+</div>
+<div class="sw"><input type="checkbox" id="loiter"><label for="loiter">Person loitering near door</label></div>
+<small>Demo time is sped up: warning after 4 s, alarm after 8 s (real unit: 10 s / 30 s).</small>
+<div class="sw"><input type="checkbox" id="power"><label for="power">Cut mains power</label></div>
+<div class="sw"><input type="checkbox" id="snd"><label for="snd">Play buzzer sound</label></div>
+</div>
+
+<div class="phone" aria-label="Owner phone simulation">
+<h3>Owner app</h3>
+<div class="notes" id="notes" aria-live="polite"><div class="note"><b>GuardLock connected</b>Door locked.</div></div>
+<div class="btns"><button id="aUnlock">Unlock</button><button id="aLock">Lock</button><button id="aSilence" class="dng" style="grid-column:1/-1">Silence alarm</button></div>
+</div>
+</div>
+<div class="log" id="log" aria-label="Event log"></div>
+<small>Each line is the JSON the ESP32 would send to the cloud.</small>
+</div>
+
+<section id="how"><div class="wrap">
+<h2>How the lock decides</h2>
+<p class="lead">The ESP32 runs a four-state machine. Every event gets an ID and a timestamp, and the owner’s phone is notified on the last two states.</p>
+<div class="steps" style="margin-top:20px">
+<div class="step k1"><h3>Locked</h3><p>Solenoid off, LED green. PIRs and door sensor are watching.</p></div>
+<div class="step k2"><h3>Unlocked</h3><p>Valid PIN, card or app command. Bolt retracts for 5 s, then relocks.</p></div>
+<div class="step k3"><h3>Warning</h3><p>Someone lingers near the door, or a wrong card is tapped. Owner gets a push alert.</p></div>
+<div class="step k4"><h3>Alarm</h3><p>Forced entry, repeated loitering or lockout. Buzzer sounds until silenced.</p></div>
+</div></div></section>
+
+<section id="design"><div class="wrap">
+<h2>Design and cost</h2>
+<div class="grid two" style="margin-top:16px">
+<div class="card scroll"><h3>Hardware</h3>
+<table><tr><th>Part</th><th>Link</th><th>Job</th></tr>
+<tr><td>ESP32-WROOM-32</td><td>Wi-Fi</td><td>Brain, alerts</td></tr>
+<tr><td>MFRC522</td><td>SPI</td><td>Card reader</td></tr>
+<tr><td>4×3 keypad</td><td>7 GPIO</td><td>PIN entry</td></tr>
+<tr><td>2× HC-SR501</td><td>GPIO</td><td>Presence</td></tr>
+<tr><td>Reed switch</td><td>GPIO</td><td>Door state</td></tr>
+<tr><td>Solenoid + relay</td><td>GPIO</td><td>Locking</td></tr>
+<tr><td>Buzzer, LEDs</td><td>GPIO</td><td>Local alarm</td></tr></table></div>
+<div class="card"><h3>Prototype budget: about PKR 8,100</h3>
+<div class="bar" role="img" aria-label="Cost split: actuator and power 37 percent, controller 19 percent, sensors and input 29 percent, enclosure 15 percent"><i style="width:37%;background:var(--brass)"></i><i style="width:19%;background:var(--ok)"></i><i style="width:29%;background:var(--warn)"></i><i style="width:15%;background:var(--muted)"></i></div>
+<p><small>Lock, relay and power 37% · ESP32 19% · Sensors, keypad, RFID 29% · Wiring and enclosure 15%</small></p>
+<p>Imported smart locks start around PKR 40,000. Every GuardLock part is sold at Hafeez Centre, Saddar or Daraz.</p>
+<h3 style="margin-top:14px">Compared with</h3>
+<p>Yale, August, Schlage, Samsung, Nuki and Ultraloq sell locks with apps. We add a PIR early warning at a fraction of the price.</p></div>
+</div></div></section>
+
+<section id="artifact"><div class="wrap">
+<h2>Interactive engineering design</h2>
+<p class="lead">The Claude-generated design document (3D model, diagrams, BOM). Save it as <b>Smart_Lock_Design_Artifact.html</b> next to this file and it appears here.</p>
+<iframe src="Smart_Lock_Design_Artifact.html" title="Engineering design artifact" style="margin-top:16px"></iframe>
+</div></section>
+
+<section id="team"><div class="wrap">
+<h2>Team</h2>
+<div class="grid team" style="margin-top:12px">
+<div class="card"><div class="av">M1</div><h3>[Member 1 name]</h3><p><small>Reg. No. [add]<br>Firmware and sensors</small></p></div>
+<div class="card"><div class="av">M2</div><h3>[Member 2 name]</h3><p><small>Reg. No. [add]<br>Hardware and power</small></p></div>
+<div class="card"><div class="av">M3</div><h3>[Member 3 name]</h3><p><small>Reg. No. [add]<br>Web app and cloud</small></p></div>
+</div>
+<p><small>Supervisor: [name] · ICT-Enabled Mechatronic Systems, November 2026</small></p>
+</div></section>
+</main>
+<footer><div class="wrap">GuardLock is a student prototype. Values in the demo are simulated.</div></footer>
+
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var app=$("app"),S={lock:"LOCKED",door:"CLOSED",st:"LOCKED",pin:"",tries:0,lockUntil:0,power:false,bat:100,loit:0,n:0,mA:90,hist:[]};
+var ac=null,beepT=null,relockT=null;
+function ts(){return Math.floor(Date.now()/1000)}
+function log(type,src,cls){S.n++;var id="EVT-"+String(S.n).padStart(4,"0");
+ var j=JSON.stringify({id:id,type:type,source:src,lock:S.lock,door:S.door,ts:ts()});
+ var d=document.createElement("div");d.textContent=j;if(cls)d.className=cls;var L=$("log");L.appendChild(d);L.scrollTop=L.scrollHeight}
+function note(t,m,c){var d=document.createElement("div");d.className="note "+(c||"");d.innerHTML="<b></b>";d.firstChild.textContent=t;d.appendChild(document.createTextNode(m));var N=$("notes");N.insertBefore(d,N.firstChild)}
+function render(){app.dataset.s=S.st;app.dataset.door=S.door;$("pill").textContent=S.st;$("vLock").textContent=S.lock;$("vDoor").textContent=S.door;$("vPow").textContent=S.power?"BATTERY":"MAINS";$("vBat").textContent=Math.round(S.bat)+"%";
+ $("p1").classList.toggle("on",S.loit>0);$("p2").classList.toggle("on",S.loit>0);$("person").style.display=S.loit>0?"block":"none"}
+function setState(s){if(S.st===s)return;S.st=s;render();syncBeep()}
+function beep(){if(!$("snd").checked)return;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();var o=ac.createOscillator(),g=ac.createGain();o.frequency.value=1800;g.gain.value=.05;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+.15)}catch(e){}}
+function syncBeep(){clearInterval(beepT);if(S.st==="ALARM"){beep();beepT=setInterval(beep,350)}}
+function unlock(src){S.lock="UNLOCKED";S.tries=0;if(S.st!=="ALARM")S.st="UNLOCKED";render();log("UNLOCK",src);note("Door unlocked","Opened by "+src+".");S.mA=420;clearTimeout(relockT);relockT=setTimeout(function(){relock("AUTO")},5000)}
+function relock(src){S.lock="LOCKED";if(S.st==="UNLOCKED")S.st="LOCKED";render();log("RELOCK",src);}
+function warn(why,src){if(S.st==="ALARM")return;setState("WARNING");log("WARNING:"+why,src,"w");note("Warning",why+".","w");beep()}
+function alarm(why,src){if(S.st==="ALARM")return;setState("ALARM");log("ALARM:"+why,src,"a");note("ALARM",why+". Buzzer is on.","a");S.mA=360}
+function silence(src){if(S.st==="ALARM"||S.st==="WARNING"){S.loit=0;$("loiter").checked=false;setState(S.lock==="UNLOCKED"?"UNLOCKED":"LOCKED");log("SILENCED",src);note("Alarm silenced","Sent from "+src+".")}}
+// keypad
+var K=$("keys");["1","2","3","4","5","6","7","8","9","C","0","OK"].forEach(function(k){var b=document.createElement("button");b.textContent=k;b.onclick=function(){key(k)};K.appendChild(b)});
+function key(k){var m=$("pinMsg");if(Date.now()<S.lockUntil){m.textContent="Keypad locked for "+Math.ceil((S.lockUntil-Date.now())/1000)+" s.";return}
+ if(k==="C"){S.pin=""}else if(k==="OK"){if(S.pin==="1234"){unlock("keypad");m.textContent="PIN accepted."}else{S.tries++;log("WRONG_PIN","keypad","w");m.textContent="Wrong PIN ("+S.tries+"/3).";if(S.tries>=3){S.lockUntil=Date.now()+60000;S.tries=0;alarm("3 wrong PINs, keypad locked 60 s","keypad")}else if(S.tries===2)warn("Two wrong PIN attempts","keypad")}S.pin=""}
+ else if(S.pin.length<4)S.pin+=k;$("pinBox").textContent=S.pin.replace(/./g,"•")||"\u00a0"}
+$("rfidOk").onclick=function(){unlock("RFID owner card")};
+$("rfidBad").onclick=function(){log("UNKNOWN_CARD","rfid","w");warn("Unknown card tapped","rfid")};
+$("doorBtn").onclick=function(){if(S.door==="CLOSED"){S.door="OPEN";$("doorBtn").textContent="Close door";log("DOOR_OPEN","reed");if(S.lock==="LOCKED")alarm("Door opened while locked (forced entry)","reed");else note("Door opened","Door is open.");render()}else{S.door="CLOSED";$("doorBtn").textContent="Open door";log("DOOR_CLOSED","reed");render()}};
+$("loiter").onchange=function(){S.loit=this.checked?1:0;if(this.checked)log("PIR_TRIGGER","PIR1");render()};
+$("power").onchange=function(){S.power=this.checked;log(S.power?"MAINS_LOST":"MAINS_RESTORED","power",S.power?"w":"");note(S.power?"Power cut":"Power back",S.power?"Running on battery.":"Back on mains.",S.power?"w":"");render()};
+$("aUnlock").onclick=function(){unlock("owner app")};
+$("aLock").onclick=function(){clearTimeout(relockT);relock("owner app")};
+$("aSilence").onclick=function(){silence("owner app")};
+// 1 s tick
+setInterval(function(){
+ if(S.loit>0&&S.lock==="LOCKED"){S.loit++;if(S.loit===5)warn("Person near door for 4 s","PIR1");if(S.loit===9)alarm("Person loitering for 8 s","PIR1")}
+ if(S.power)S.bat=Math.max(0,S.bat-0.4);else S.bat=Math.min(100,S.bat+0.8);
+ var base=S.st==="ALARM"?250:90;S.mA+=(base-S.mA)*.5;S.hist.push(S.mA+Math.random()*10);if(S.hist.length>60)S.hist.shift();
+ render();draw()},1000);
+function draw(){var c=$("cv"),x=c.getContext("2d"),w=c.width,h=c.height,cs=getComputedStyle(document.documentElement);x.clearRect(0,0,w,h);
+ x.strokeStyle=cs.getPropertyValue("--line");x.lineWidth=1;x.beginPath();for(var i=1;i<4;i++){x.moveTo(0,h*i/4);x.lineTo(w,h*i/4)}x.stroke();
+ x.strokeStyle=S.st==="ALARM"?cs.getPropertyValue("--bad"):cs.getPropertyValue("--brass");x.lineWidth=2.5;x.beginPath();
+ S.hist.forEach(function(v,i){var px=i/59*w,py=h-6-(v/500)*(h-12);i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke()}
+// theme
+$("theme").onclick=function(){var r=document.documentElement,d=r.dataset.theme==="dark"||(!r.dataset.theme&&matchMedia("(prefers-color-scheme:dark)").matches);r.dataset.theme=d?"light":"dark";draw()};
+log("BOOT","esp32");render();draw();
+})();
+</script>
+</body>
+</html>
